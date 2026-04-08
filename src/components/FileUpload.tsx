@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { Upload, File, CheckCircle2, X, Download, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { Upload, File, CheckCircle2, X, Download, RotateCcw, Trash2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -22,12 +22,18 @@ export function FileUpload() {
   const [tableData, setTableData] = useState<CrunchRow[]>([]);
   const [originalData, setOriginalData] = useState<CrunchRow[]>([]);
   const [editingCell, setEditingCell] = useState<{ row: number; col: string } | null>(null);
+  const [editValue, setEditValue] = useState<string>("");
   const [showReloadDialog, setShowReloadDialog] = useState(false);
+  const [searchQuery, setSearchQuery] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const hasEdits = () => {
     return JSON.stringify(tableData) !== JSON.stringify(originalData);
   };
+
+  const filteredData = tableData.filter(row => 
+    row.reference.toLowerCase().includes(searchQuery.toLowerCase())
+  );
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -69,6 +75,7 @@ export function FileUpload() {
     setFile(null);
     setTableData([]);
     setOriginalData([]);
+    setSearchQuery("");
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
@@ -126,6 +133,7 @@ export function FileUpload() {
       const processedData = processCapitalOnTap(text);
       setTableData(processedData);
       setOriginalData(JSON.parse(JSON.stringify(processedData)));
+      setSearchQuery("");
     } catch (error) {
       console.error("Error processing file:", error);
     }
@@ -135,6 +143,37 @@ export function FileUpload() {
     if (!value || value === "") return true;
     const num = parseFloat(value);
     return !isNaN(num) && num >= 0.01;
+  };
+
+  const startEditing = (rowIndex: number, column: keyof CrunchRow) => {
+    const row = filteredData[rowIndex];
+    const actualRowIndex = tableData.indexOf(row);
+    setEditingCell({ row: actualRowIndex, col: column });
+    setEditValue(tableData[actualRowIndex][column]);
+  };
+
+  const saveEdit = () => {
+    if (editingCell) {
+      const { row, col } = editingCell;
+      handleCellEdit(row, col as keyof CrunchRow, editValue);
+    }
+    setEditingCell(null);
+    setEditValue("");
+  };
+
+  const cancelEdit = () => {
+    setEditingCell(null);
+    setEditValue("");
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveEdit();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      cancelEdit();
+    }
   };
 
   const handleCellEdit = (rowIndex: number, column: keyof CrunchRow, value: string) => {
@@ -157,6 +196,26 @@ export function FileUpload() {
     }
   };
 
+  const getSourceName = (): string => {
+    switch (source) {
+      case "capital-on-tap":
+        return "CapitalOnTap";
+      default:
+        return "export";
+    }
+  };
+
+  const getCurrentDateTime = (): string => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, "0");
+    const day = String(now.getDate()).padStart(2, "0");
+    const hours = String(now.getHours()).padStart(2, "0");
+    const minutes = String(now.getMinutes()).padStart(2, "0");
+    const seconds = String(now.getSeconds()).padStart(2, "0");
+    return `${year}${month}${day}-${hours}${minutes}${seconds}`;
+  };
+
   const handleExport = () => {
     if (tableData.length === 0) return;
 
@@ -174,7 +233,7 @@ export function FileUpload() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `crunch-formatted-${file?.name || "export.csv"}`;
+    link.download = `${getSourceName()}-${getCurrentDateTime()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -182,7 +241,9 @@ export function FileUpload() {
   };
 
   const handleDeleteRow = (rowIndex: number) => {
-    const newData = tableData.filter((_, index) => index !== rowIndex);
+    const row = filteredData[rowIndex];
+    const actualRowIndex = tableData.indexOf(row);
+    const newData = tableData.filter((_, index) => index !== actualRowIndex);
     setTableData(newData);
   };
 
@@ -278,7 +339,7 @@ export function FileUpload() {
                         {file.name}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {(file.size / 1024).toFixed(2)} KB • {tableData.length} rows
+                        {(file.size / 1024).toFixed(2)} KB
                       </p>
                     </div>
                     <CheckCircle2 className="h-5 w-5 text-primary" />
@@ -314,11 +375,18 @@ export function FileUpload() {
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <Label className="text-sm font-semibold">
-                  Preview & Edit Data
+                  Preview & Edit Data ({tableData.length})
                 </Label>
-                <p className="text-xs text-muted-foreground">
-                  Click any cell to edit • {tableData.length} transactions
-                </p>
+                <div className="relative w-64">
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    type="text"
+                    placeholder="Search references..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="pl-9 text-sm"
+                  />
+                </div>
               </div>
               
               <div className="max-h-96 overflow-auto rounded-lg border border-border">
@@ -334,99 +402,103 @@ export function FileUpload() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {tableData.map((row, rowIndex) => (
-                      <TableRow key={rowIndex} className="group hover:bg-muted/30">
-                        <TableCell className="w-12 text-left text-xs text-muted-foreground">
-                          {rowIndex + 1}
-                        </TableCell>
-                        <TableCell 
-                          className="w-32 cursor-pointer font-mono text-sm"
-                          onClick={() => setEditingCell({ row: rowIndex, col: "date" })}
-                        >
-                          {editingCell?.row === rowIndex && editingCell?.col === "date" ? (
-                            <Input
-                              type="date"
-                              value={parseDateToInput(row.date)}
-                              onChange={(e) => handleCellEdit(rowIndex, "date", formatDateFromInput(e.target.value))}
-                              onBlur={() => setEditingCell(null)}
-                              autoFocus
-                              className="h-8 text-sm"
-                            />
-                          ) : (
-                            <span className="flex items-center gap-2">
-                              {row.date}
-                              <Pencil className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-50" />
-                            </span>
-                          )}
-                        </TableCell>
-                        <TableCell 
-                          className="cursor-pointer text-sm"
-                          onClick={() => setEditingCell({ row: rowIndex, col: "reference" })}
-                        >
-                          {editingCell?.row === rowIndex && editingCell?.col === "reference" ? (
-                            <Input
-                              value={row.reference}
-                              onChange={(e) => handleCellEdit(rowIndex, "reference", e.target.value)}
-                              onBlur={() => setEditingCell(null)}
-                              autoFocus
-                              className="h-8 text-sm"
-                            />
-                          ) : (
-                            row.reference
-                          )}
-                        </TableCell>
-                        <TableCell 
-                          className="cursor-pointer text-right font-mono text-sm"
-                          onClick={() => setEditingCell({ row: rowIndex, col: "paidIn" })}
-                        >
-                          {editingCell?.row === rowIndex && editingCell?.col === "paidIn" ? (
-                            <Input
-                              type="number"
-                              step="0.01"
-                              min="0.01"
-                              value={row.paidIn}
-                              onChange={(e) => handleCellEdit(rowIndex, "paidIn", e.target.value)}
-                              onBlur={() => setEditingCell(null)}
-                              autoFocus
-                              className="h-8 text-right text-sm"
-                            />
-                          ) : (
-                            row.paidIn && <span className="text-green-600 dark:text-green-400">{row.paidIn}</span>
-                          )}
-                        </TableCell>
-                        <TableCell 
-                          className="cursor-pointer text-right font-mono text-sm"
-                          onClick={() => setEditingCell({ row: rowIndex, col: "paidOut" })}
-                        >
-                          {editingCell?.row === rowIndex && editingCell?.col === "paidOut" ? (
-                            <Input
-                              type="number"
-                              step="0.01"
-                              min="0.01"
-                              value={row.paidOut}
-                              onChange={(e) => handleCellEdit(rowIndex, "paidOut", e.target.value)}
-                              onBlur={() => setEditingCell(null)}
-                              autoFocus
-                              className="h-8 text-right text-sm"
-                            />
-                          ) : (
-                            row.paidOut && <span className="text-red-600 dark:text-red-400">{row.paidOut}</span>
-                          )}
-                        </TableCell>
-                        <TableCell className="w-12">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => handleDeleteRow(rowIndex)}
-                            className="h-8 w-8 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
-                            title="Delete row"
+                    {filteredData.map((row, displayIndex) => {
+                      const actualRowIndex = tableData.indexOf(row);
+                      return (
+                        <TableRow key={actualRowIndex} className="group hover:bg-muted/30">
+                          <TableCell className="w-12 text-left text-xs text-muted-foreground">
+                            {actualRowIndex + 1}
+                          </TableCell>
+                          <TableCell 
+                            className="w-32 cursor-pointer font-mono text-sm"
+                            onClick={() => startEditing(displayIndex, "date")}
                           >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                            {editingCell?.row === actualRowIndex && editingCell?.col === "date" ? (
+                              <Input
+                                type="date"
+                                value={parseDateToInput(editValue)}
+                                onChange={(e) => setEditValue(formatDateFromInput(e.target.value))}
+                                onBlur={saveEdit}
+                                onKeyDown={handleKeyDown}
+                                autoFocus
+                                className="h-8 text-sm"
+                              />
+                            ) : (
+                              row.date
+                            )}
+                          </TableCell>
+                          <TableCell 
+                            className="cursor-pointer text-sm"
+                            onClick={() => startEditing(displayIndex, "reference")}
+                          >
+                            {editingCell?.row === actualRowIndex && editingCell?.col === "reference" ? (
+                              <Input
+                                value={editValue}
+                                onChange={(e) => setEditValue(e.target.value)}
+                                onBlur={saveEdit}
+                                onKeyDown={handleKeyDown}
+                                autoFocus
+                                className="h-8 text-sm"
+                              />
+                            ) : (
+                              row.reference
+                            )}
+                          </TableCell>
+                          <TableCell 
+                            className="cursor-pointer text-right font-mono text-sm"
+                            onClick={() => startEditing(displayIndex, "paidIn")}
+                          >
+                            {editingCell?.row === actualRowIndex && editingCell?.col === "paidIn" ? (
+                              <Input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                value={editValue}
+                                onChange={(e) => setEditValue(e.target.value)}
+                                onBlur={saveEdit}
+                                onKeyDown={handleKeyDown}
+                                autoFocus
+                                className="h-8 text-right text-sm"
+                              />
+                            ) : (
+                              row.paidIn && <span className="text-green-600 dark:text-green-400">{row.paidIn}</span>
+                            )}
+                          </TableCell>
+                          <TableCell 
+                            className="cursor-pointer text-right font-mono text-sm"
+                            onClick={() => startEditing(displayIndex, "paidOut")}
+                          >
+                            {editingCell?.row === actualRowIndex && editingCell?.col === "paidOut" ? (
+                              <Input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                value={editValue}
+                                onChange={(e) => setEditValue(e.target.value)}
+                                onBlur={saveEdit}
+                                onKeyDown={handleKeyDown}
+                                autoFocus
+                                className="h-8 text-right text-sm"
+                              />
+                            ) : (
+                              row.paidOut && <span className="text-red-600 dark:text-red-400">{row.paidOut}</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="w-12">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleDeleteRow(displayIndex)}
+                              className="h-8 w-8 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                              title="Delete row"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </div>
@@ -438,7 +510,7 @@ export function FileUpload() {
                 size="lg"
               >
                 <Download className="mr-2 h-5 w-5" />
-                Export to Crunch CSV
+                Export {tableData.length} {tableData.length === 1 ? "Row" : "Rows"}
               </Button>
             </div>
           )}
