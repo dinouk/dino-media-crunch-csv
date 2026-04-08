@@ -1,12 +1,16 @@
-import React from 'react'
+import { FileUpload } from "@/components/FileUpload";
+import { SEO } from "@/components/SEO";
 
 export default function Home() {
   return (
-    <main className="min-h-screen bg-background flex items-center justify-center">
-      <div className="text-center space-y-4">
-        <h1 className="text-4xl font-bold text-foreground">Hello World</h1>
-        <p className="text-lg text-muted-foreground">This is going to be your softgen app, start by describing your project.</p>
-      </div>
-    </main>
-  )
+    <>
+      <SEO
+        title="CSV File Import - Financial Data Processing"
+        description="Upload and process financial data from Capital On Tap"
+      />
+      <main className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50/30 to-slate-50 p-6">
+        <FileUpload />
+      </main>
+    </>
+  );
 }
