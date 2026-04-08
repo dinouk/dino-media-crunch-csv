@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { Upload, File, CheckCircle2, X } from "lucide-react";
+import { Upload, File, CheckCircle2, X, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -9,6 +9,7 @@ export function FileUpload() {
   const [file, setFile] = useState<File | null>(null);
   const [source, setSource] = useState<string>("");
   const [isDragging, setIsDragging] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -44,10 +45,57 @@ export function FileUpload() {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const processCapitalOnTap = (csvText: string): string => {
+    const lines = csvText.split("\n");
+    const outputRows: string[] = [["Date", "Reference/Description", "Amount"].join(",")];
+
+    for (let i = 1; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) continue;
+
+      const columns = line.split(",");
+      
+      if (columns.length < 4) continue;
+
+      const authorisationDate = columns[1]?.trim() || "";
+      const description = columns[2]?.trim() || "";
+      const amount = columns[3]?.trim() || "";
+
+      if (authorisationDate && description && amount) {
+        const escapedDescription = description.includes(",") 
+          ? `"${description}"` 
+          : description;
+        
+        outputRows.push([authorisationDate, escapedDescription, amount].join(","));
+      }
+    }
+
+    return outputRows.join("\n");
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (file && source) {
-      console.log("Uploading file:", file.name, "Source:", source);
+    if (!file || !source) return;
+
+    setIsProcessing(true);
+
+    try {
+      const text = await file.text();
+      const processedCsv = processCapitalOnTap(text);
+
+      const blob = new Blob([processedCsv], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `crunch-formatted-${file.name}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error("Error processing file:", error);
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -56,10 +104,10 @@ export function FileUpload() {
       <form onSubmit={handleSubmit} className="space-y-8">
         <div className="space-y-2">
           <h2 className="font-heading text-2xl font-bold text-foreground">
-            Import Financial Data
+            Remap CSV for Crunch
           </h2>
           <p className="text-muted-foreground">
-            Upload a CSV file and select your data source to begin processing.
+            Upload a CSV file and select your data source to remap for Crunch import.
           </p>
         </div>
 
@@ -145,11 +193,18 @@ export function FileUpload() {
 
         <Button
           type="submit"
-          disabled={!file || !source}
+          disabled={!file || !source || isProcessing}
           className="w-full font-semibold"
           size="lg"
         >
-          Process File
+          {isProcessing ? (
+            <>Processing...</>
+          ) : (
+            <>
+              <Download className="mr-2 h-5 w-5" />
+              Process & Download
+            </>
+          )}
         </Button>
       </form>
     </Card>
