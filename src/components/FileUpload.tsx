@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { Upload, File, CheckCircle2, X, Download, Pencil, RotateCcw } from "lucide-react";
+import { Upload, File, CheckCircle2, X, Download, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -181,6 +181,11 @@ export function FileUpload() {
     URL.revokeObjectURL(url);
   };
 
+  const handleDeleteRow = (rowIndex: number) => {
+    const newData = tableData.filter((_, index) => index !== rowIndex);
+    setTableData(newData);
+  };
+
   const parseDateToInput = (dateStr: string): string => {
     const parts = dateStr.split("/");
     if (parts.length === 3) {
@@ -320,21 +325,22 @@ export function FileUpload() {
                 <Table>
                   <TableHeader className="sticky top-0 z-10 bg-muted/50 backdrop-blur">
                     <TableRow>
-                      <TableHead className="w-16 font-semibold">#</TableHead>
-                      <TableHead className="font-semibold">Date</TableHead>
+                      <TableHead className="w-12 text-left font-semibold">#</TableHead>
+                      <TableHead className="w-32 font-semibold">Date</TableHead>
                       <TableHead className="font-semibold">Reference/Description</TableHead>
                       <TableHead className="font-semibold text-right">Paid In</TableHead>
                       <TableHead className="font-semibold text-right">Paid Out</TableHead>
+                      <TableHead className="w-12"></TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {tableData.map((row, rowIndex) => (
                       <TableRow key={rowIndex} className="group hover:bg-muted/30">
-                        <TableCell className="w-16 text-center text-xs text-muted-foreground">
+                        <TableCell className="w-12 text-left text-xs text-muted-foreground">
                           {rowIndex + 1}
                         </TableCell>
                         <TableCell 
-                          className="cursor-pointer font-mono text-sm"
+                          className="w-32 cursor-pointer font-mono text-sm"
                           onClick={() => setEditingCell({ row: rowIndex, col: "date" })}
                         >
                           {editingCell?.row === rowIndex && editingCell?.col === "date" ? (
@@ -406,6 +412,18 @@ export function FileUpload() {
                           ) : (
                             row.paidOut && <span className="text-red-600 dark:text-red-400">{row.paidOut}</span>
                           )}
+                        </TableCell>
+                        <TableCell className="w-12">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => handleDeleteRow(rowIndex)}
+                            className="h-8 w-8 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                            title="Delete row"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
                         </TableCell>
                       </TableRow>
                     ))}
