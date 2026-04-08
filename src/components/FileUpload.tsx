@@ -1,11 +1,12 @@
 import { useState, useRef } from "react";
-import { Upload, File, CheckCircle2, X, Download, Pencil } from "lucide-react";
+import { Upload, File, CheckCircle2, X, Download, Pencil, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 interface CrunchRow {
   date: string;
@@ -16,11 +17,17 @@ interface CrunchRow {
 
 export function FileUpload() {
   const [file, setFile] = useState<File | null>(null);
-  const [source, setSource] = useState<string>("");
+  const [source, setSource] = useState<string>("capital-on-tap");
   const [isDragging, setIsDragging] = useState(false);
   const [tableData, setTableData] = useState<CrunchRow[]>([]);
+  const [originalData, setOriginalData] = useState<CrunchRow[]>([]);
   const [editingCell, setEditingCell] = useState<{ row: number; col: string } | null>(null);
+  const [showReloadDialog, setShowReloadDialog] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const hasEdits = () => {
+    return JSON.stringify(tableData) !== JSON.stringify(originalData);
+  };
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -51,11 +58,33 @@ export function FileUpload() {
   };
 
   const handleRemoveFile = () => {
+    if (hasEdits()) {
+      setShowReloadDialog(true);
+    } else {
+      resetData();
+    }
+  };
+
+  const resetData = () => {
     setFile(null);
     setTableData([]);
+    setOriginalData([]);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
+    setShowReloadDialog(false);
+  };
+
+  const handleReload = () => {
+    if (hasEdits()) {
+      setShowReloadDialog(true);
+    } else if (file) {
+      processFile(file);
+    }
+  };
+
+  const cleanReference = (reference: string): string => {
+    return reference.replace(/\s*-\s*Card Ending:.*$/, "").trim();
   };
 
   const processCapitalOnTap = (csvText: string): CrunchRow[] => {
@@ -79,7 +108,7 @@ export function FileUpload() {
         
         const row: CrunchRow = {
           date: authorisationDate,
-          reference: description,
+          reference: cleanReference(description),
           paidIn: amount < 0 ? Math.abs(amount).toFixed(2) : "",
           paidOut: amount > 0 ? amount.toFixed(2) : ""
         };
@@ -96,15 +125,36 @@ export function FileUpload() {
       const text = await uploadedFile.text();
       const processedData = processCapitalOnTap(text);
       setTableData(processedData);
+      setOriginalData(JSON.parse(JSON.stringify(processedData)));
     } catch (error) {
       console.error("Error processing file:", error);
     }
   };
 
+  const validateAmount = (value: string): boolean => {
+    if (!value || value === "") return true;
+    const num = parseFloat(value);
+    return !isNaN(num) && num >= 0.01;
+  };
+
   const handleCellEdit = (rowIndex: number, column: keyof CrunchRow, value: string) => {
-    const newData = [...tableData];
-    newData[rowIndex][column] = value;
-    setTableData(newData);
+    if (column === "paidIn" || column === "paidOut") {
+      if (!validateAmount(value)) return;
+      
+      const newData = [...tableData];
+      newData[rowIndex][column] = value;
+      
+      if (value && parseFloat(value) >= 0.01) {
+        const otherColumn = column === "paidIn" ? "paidOut" : "paidIn";
+        newData[rowIndex][otherColumn] = "";
+      }
+      
+      setTableData(newData);
+    } else {
+      const newData = [...tableData];
+      newData[rowIndex][column] = value;
+      setTableData(newData);
+    }
   };
 
   const handleExport = () => {
@@ -131,214 +181,268 @@ export function FileUpload() {
     URL.revokeObjectURL(url);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (file && source && !tableData.length) {
-      processFile(file);
+  const parseDateToInput = (dateStr: string): string => {
+    const parts = dateStr.split("/");
+    if (parts.length === 3) {
+      const [day, month, year] = parts;
+      return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
     }
+    return "";
+  };
+
+  const formatDateFromInput = (dateStr: string): string => {
+    const parts = dateStr.split("-");
+    if (parts.length === 3) {
+      const [year, month, day] = parts;
+      return `${day}/${month}/${year}`;
+    }
+    return dateStr;
   };
 
   return (
-    <Card className="w-full max-w-6xl p-8 shadow-elevated">
-      <form onSubmit={handleSubmit} className="space-y-8">
-        <div className="space-y-2">
-          <h2 className="font-heading text-2xl font-bold text-foreground">
-            Remap CSV for Crunch
-          </h2>
-          <p className="text-muted-foreground">
-            Upload a CSV file and select your data source to remap for Crunch import.
-          </p>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="source" className="text-sm font-semibold">
-            Data Source
-          </Label>
-          <Select value={source} onValueChange={setSource}>
-            <SelectTrigger id="source" className="w-full">
-              <SelectValue placeholder="Select data source" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="capital-on-tap">Capital On Tap</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-2">
-          <Label className="text-sm font-semibold">CSV File</Label>
-          <div
-            onDragOver={handleDragOver}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            className={`relative rounded-lg border-2 border-dashed transition-colors ${
-              isDragging
-                ? "border-primary bg-primary/5"
-                : file
-                ? "border-primary bg-primary/5"
-                : "border-border bg-muted/30 hover:border-muted-foreground/30"
-            }`}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv"
-              onChange={handleFileSelect}
-              className="sr-only"
-              id="file-upload"
-            />
-
-            {!file ? (
-              <label
-                htmlFor="file-upload"
-                className="flex cursor-pointer flex-col items-center justify-center px-6 py-12 text-center"
-              >
-                <Upload className="mb-4 h-12 w-12 text-muted-foreground" />
-                <p className="mb-2 text-sm font-medium text-foreground">
-                  Drop your CSV file here, or click to browse
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Accepts CSV files only
-                </p>
-              </label>
-            ) : (
-              <div className="flex items-center justify-between px-6 py-6">
-                <div className="flex items-center gap-3">
-                  <div className="rounded-lg bg-primary/10 p-2">
-                    <File className="h-6 w-6 text-primary" />
-                  </div>
-                  <div className="text-left">
-                    <p className="text-sm font-medium text-foreground">
-                      {file.name}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {(file.size / 1024).toFixed(2)} KB • {tableData.length} rows
-                    </p>
-                  </div>
-                  <CheckCircle2 className="h-5 w-5 text-primary" />
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleRemoveFile}
-                  className="text-muted-foreground hover:text-foreground"
-                >
-                  <X className="h-5 w-5" />
-                </Button>
-              </div>
-            )}
+    <>
+      <Card className="w-full max-w-6xl p-8 shadow-elevated">
+        <form onSubmit={(e) => e.preventDefault()} className="space-y-8">
+          <div className="space-y-2">
+            <h2 className="font-heading text-2xl font-bold text-foreground">
+              Remap CSV for Crunch
+            </h2>
+            <p className="text-muted-foreground">
+              Upload a CSV file and select your data source to remap for Crunch import.
+            </p>
           </div>
-        </div>
 
-        {tableData.length > 0 && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <Label className="text-sm font-semibold">
-                Preview & Edit Data
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                Click any cell to edit • {tableData.length} transactions
-              </p>
-            </div>
-            
-            <div className="max-h-96 overflow-auto rounded-lg border border-border">
-              <Table>
-                <TableHeader className="sticky top-0 bg-muted/50 backdrop-blur">
-                  <TableRow>
-                    <TableHead className="font-semibold">Date</TableHead>
-                    <TableHead className="font-semibold">Reference/Description</TableHead>
-                    <TableHead className="font-semibold text-right">Paid In</TableHead>
-                    <TableHead className="font-semibold text-right">Paid Out</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {tableData.map((row, rowIndex) => (
-                    <TableRow key={rowIndex} className="hover:bg-muted/30">
-                      <TableCell 
-                        className="cursor-pointer font-mono text-sm"
-                        onClick={() => setEditingCell({ row: rowIndex, col: "date" })}
-                      >
-                        {editingCell?.row === rowIndex && editingCell?.col === "date" ? (
-                          <Input
-                            value={row.date}
-                            onChange={(e) => handleCellEdit(rowIndex, "date", e.target.value)}
-                            onBlur={() => setEditingCell(null)}
-                            autoFocus
-                            className="h-8 text-sm"
-                          />
-                        ) : (
-                          <span className="flex items-center gap-2">
-                            {row.date}
-                            <Pencil className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-50" />
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell 
-                        className="cursor-pointer text-sm"
-                        onClick={() => setEditingCell({ row: rowIndex, col: "reference" })}
-                      >
-                        {editingCell?.row === rowIndex && editingCell?.col === "reference" ? (
-                          <Input
-                            value={row.reference}
-                            onChange={(e) => handleCellEdit(rowIndex, "reference", e.target.value)}
-                            onBlur={() => setEditingCell(null)}
-                            autoFocus
-                            className="h-8 text-sm"
-                          />
-                        ) : (
-                          row.reference
-                        )}
-                      </TableCell>
-                      <TableCell 
-                        className="cursor-pointer text-right font-mono text-sm"
-                        onClick={() => setEditingCell({ row: rowIndex, col: "paidIn" })}
-                      >
-                        {editingCell?.row === rowIndex && editingCell?.col === "paidIn" ? (
-                          <Input
-                            value={row.paidIn}
-                            onChange={(e) => handleCellEdit(rowIndex, "paidIn", e.target.value)}
-                            onBlur={() => setEditingCell(null)}
-                            autoFocus
-                            className="h-8 text-right text-sm"
-                          />
-                        ) : (
-                          row.paidIn && <span className="text-green-600 dark:text-green-400">{row.paidIn}</span>
-                        )}
-                      </TableCell>
-                      <TableCell 
-                        className="cursor-pointer text-right font-mono text-sm"
-                        onClick={() => setEditingCell({ row: rowIndex, col: "paidOut" })}
-                      >
-                        {editingCell?.row === rowIndex && editingCell?.col === "paidOut" ? (
-                          <Input
-                            value={row.paidOut}
-                            onChange={(e) => handleCellEdit(rowIndex, "paidOut", e.target.value)}
-                            onBlur={() => setEditingCell(null)}
-                            autoFocus
-                            className="h-8 text-right text-sm"
-                          />
-                        ) : (
-                          row.paidOut && <span className="text-red-600 dark:text-red-400">{row.paidOut}</span>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor="source" className="text-sm font-semibold">
+              Data Source
+            </Label>
+            <Select value={source} onValueChange={setSource}>
+              <SelectTrigger id="source" className="w-full">
+                <SelectValue placeholder="Select data source" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="capital-on-tap">Capital On Tap</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
 
-            <Button
-              type="button"
-              onClick={handleExport}
-              className="w-full font-semibold"
-              size="lg"
+          <div className="space-y-2">
+            <Label className="text-sm font-semibold">CSV File</Label>
+            <div
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              className={`relative rounded-lg border-2 border-dashed transition-colors ${
+                isDragging
+                  ? "border-primary bg-primary/5"
+                  : file
+                  ? "border-primary bg-primary/5"
+                  : "border-border bg-muted/30 hover:border-muted-foreground/30"
+              }`}
             >
-              <Download className="mr-2 h-5 w-5" />
-              Export to Crunch CSV
-            </Button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv"
+                onChange={handleFileSelect}
+                className="sr-only"
+                id="file-upload"
+              />
+
+              {!file ? (
+                <label
+                  htmlFor="file-upload"
+                  className="flex cursor-pointer flex-col items-center justify-center px-6 py-12 text-center"
+                >
+                  <Upload className="mb-4 h-12 w-12 text-muted-foreground" />
+                  <p className="mb-2 text-sm font-medium text-foreground">
+                    Drop your CSV file here, or click to browse
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Accepts CSV files only
+                  </p>
+                </label>
+              ) : (
+                <div className="flex items-center justify-between px-6 py-6">
+                  <div className="flex items-center gap-3">
+                    <div className="rounded-lg bg-primary/10 p-2">
+                      <File className="h-6 w-6 text-primary" />
+                    </div>
+                    <div className="text-left">
+                      <p className="text-sm font-medium text-foreground">
+                        {file.name}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {(file.size / 1024).toFixed(2)} KB • {tableData.length} rows
+                      </p>
+                    </div>
+                    <CheckCircle2 className="h-5 w-5 text-primary" />
+                  </div>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      onClick={handleReload}
+                      className="text-muted-foreground hover:text-foreground"
+                      title="Reload file"
+                    >
+                      <RotateCcw className="h-5 w-5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={handleRemoveFile}
+                      className="text-muted-foreground hover:text-foreground"
+                      title="Remove file"
+                    >
+                      <X className="h-5 w-5" />
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
-        )}
-      </form>
-    </Card>
+
+          {tableData.length > 0 && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <Label className="text-sm font-semibold">
+                  Preview & Edit Data
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Click any cell to edit • {tableData.length} transactions
+                </p>
+              </div>
+              
+              <div className="max-h-96 overflow-auto rounded-lg border border-border">
+                <Table>
+                  <TableHeader className="sticky top-0 z-10 bg-muted/50 backdrop-blur">
+                    <TableRow>
+                      <TableHead className="w-16 font-semibold">#</TableHead>
+                      <TableHead className="font-semibold">Date</TableHead>
+                      <TableHead className="font-semibold">Reference/Description</TableHead>
+                      <TableHead className="font-semibold text-right">Paid In</TableHead>
+                      <TableHead className="font-semibold text-right">Paid Out</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {tableData.map((row, rowIndex) => (
+                      <TableRow key={rowIndex} className="group hover:bg-muted/30">
+                        <TableCell className="w-16 text-center text-xs text-muted-foreground">
+                          {rowIndex + 1}
+                        </TableCell>
+                        <TableCell 
+                          className="cursor-pointer font-mono text-sm"
+                          onClick={() => setEditingCell({ row: rowIndex, col: "date" })}
+                        >
+                          {editingCell?.row === rowIndex && editingCell?.col === "date" ? (
+                            <Input
+                              type="date"
+                              value={parseDateToInput(row.date)}
+                              onChange={(e) => handleCellEdit(rowIndex, "date", formatDateFromInput(e.target.value))}
+                              onBlur={() => setEditingCell(null)}
+                              autoFocus
+                              className="h-8 text-sm"
+                            />
+                          ) : (
+                            <span className="flex items-center gap-2">
+                              {row.date}
+                              <Pencil className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-50" />
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell 
+                          className="cursor-pointer text-sm"
+                          onClick={() => setEditingCell({ row: rowIndex, col: "reference" })}
+                        >
+                          {editingCell?.row === rowIndex && editingCell?.col === "reference" ? (
+                            <Input
+                              value={row.reference}
+                              onChange={(e) => handleCellEdit(rowIndex, "reference", e.target.value)}
+                              onBlur={() => setEditingCell(null)}
+                              autoFocus
+                              className="h-8 text-sm"
+                            />
+                          ) : (
+                            row.reference
+                          )}
+                        </TableCell>
+                        <TableCell 
+                          className="cursor-pointer text-right font-mono text-sm"
+                          onClick={() => setEditingCell({ row: rowIndex, col: "paidIn" })}
+                        >
+                          {editingCell?.row === rowIndex && editingCell?.col === "paidIn" ? (
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              value={row.paidIn}
+                              onChange={(e) => handleCellEdit(rowIndex, "paidIn", e.target.value)}
+                              onBlur={() => setEditingCell(null)}
+                              autoFocus
+                              className="h-8 text-right text-sm"
+                            />
+                          ) : (
+                            row.paidIn && <span className="text-green-600 dark:text-green-400">{row.paidIn}</span>
+                          )}
+                        </TableCell>
+                        <TableCell 
+                          className="cursor-pointer text-right font-mono text-sm"
+                          onClick={() => setEditingCell({ row: rowIndex, col: "paidOut" })}
+                        >
+                          {editingCell?.row === rowIndex && editingCell?.col === "paidOut" ? (
+                            <Input
+                              type="number"
+                              step="0.01"
+                              min="0.01"
+                              value={row.paidOut}
+                              onChange={(e) => handleCellEdit(rowIndex, "paidOut", e.target.value)}
+                              onBlur={() => setEditingCell(null)}
+                              autoFocus
+                              className="h-8 text-right text-sm"
+                            />
+                          ) : (
+                            row.paidOut && <span className="text-red-600 dark:text-red-400">{row.paidOut}</span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+
+              <Button
+                type="button"
+                onClick={handleExport}
+                className="w-full font-semibold"
+                size="lg"
+              >
+                <Download className="mr-2 h-5 w-5" />
+                Export to Crunch CSV
+              </Button>
+            </div>
+          )}
+        </form>
+      </Card>
+
+      <AlertDialog open={showReloadDialog} onOpenChange={setShowReloadDialog}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You have unsaved edits. Reloading or removing the file will discard all changes.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => file ? processFile(file) : resetData()}>
+              Continue
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
