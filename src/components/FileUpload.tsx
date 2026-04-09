@@ -127,12 +127,27 @@ export function FileUpload() {
     return rows;
   };
 
+  const sortByDate = (data: CrunchRow[]): CrunchRow[] => {
+    return [...data].sort((a, b) => {
+      const parseDate = (dateStr: string): Date => {
+        const [day, month, year] = dateStr.split("/").map(Number);
+        return new Date(year, month - 1, day);
+      };
+      
+      const dateA = parseDate(a.date);
+      const dateB = parseDate(b.date);
+      
+      return dateA.getTime() - dateB.getTime();
+    });
+  };
+
   const processFile = async (uploadedFile: File) => {
     try {
       const text = await uploadedFile.text();
       const processedData = processCapitalOnTap(text);
-      setTableData(processedData);
-      setOriginalData(JSON.parse(JSON.stringify(processedData)));
+      const sortedData = sortByDate(processedData);
+      setTableData(sortedData);
+      setOriginalData(JSON.parse(JSON.stringify(sortedData)));
       setSearchQuery("");
     } catch (error) {
       console.error("Error processing file:", error);
@@ -192,7 +207,13 @@ export function FileUpload() {
     } else {
       const newData = [...tableData];
       newData[rowIndex][column] = value;
-      setTableData(newData);
+      
+      if (column === "date") {
+        const sortedData = sortByDate(newData);
+        setTableData(sortedData);
+      } else {
+        setTableData(newData);
+      }
     }
   };
 
